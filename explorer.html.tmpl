@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tailnet Wordbank Explorer</title>
+<style>
+  /* ── fonts ──────────────────────────────────────────────────────────────
+     The roadmap's two faces, copied into this repository rather than linked,
+     for the same reasons the roadmap gives: a page that works from file:// and
+     no cross-origin request that can fail on its own.
+     VDL-GigaMaruJr covers U+0020–U+007E; the em/en dash is not in it, so the
+     copy below avoids them. */
+  @font-face {
+    font-family: 'METROID-title';
+    src: url('fonts/super-metroid-title.ttf') format('truetype');
+    font-weight: normal; font-style: normal; font-display: swap;
+  }
+  @font-face {
+    font-family: 'METROID-text';
+    src: url('fonts/VDL-GigaMaruJr.otf') format('opentype');
+    font-weight: normal; font-style: normal; font-display: swap;
+  }
+
+  /* Tokens mirror the roadmap's retro.css, including the reasoning behind the
+     pairs: --accent is for EDGES, --accent-ink for text sitting on accent. */
+  :root {
+    --font-display: 'METROID-title', 'METROID-text', ui-sans-serif, sans-serif;
+    --font-pixel: 'METROID-text', ui-monospace, 'Cascadia Mono', Menlo, monospace;
+
+    --bg: #000000;
+    --bg-2: #000000;
+    --bg-3: #000000;
+    --fg: #ffffff;
+    --fg-dim: #d6c9f0;
+    --fg-mute: #8b7bb8;
+
+    --line: #6a49a8;
+    --line-2: #8a63c9;
+
+    --accent: #9B00FF;
+    --accent-2: #c86bff;
+    --accent-ink: #d9a3ff;
+
+    --lime: #00ff00;
+    --cyan: #37E1FA;
+    --mint: #37E19B;
+    --violet: #D79BFF;
+
+    --ok: #37E19B;
+    --warn: #ffc46b;
+    --bad: #ff4d6d;
+    --idea: #7dd3fc;
+
+    --radius: 0px;
+    --glow: 0 0 14px color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; }
+  body {
+    background:var(--bg); color:var(--fg);
+    font-family:var(--font-pixel);
+    font-size:15px; line-height:1.5;
+    display:flex; flex-direction:column; min-height:100vh;
+  }
+
+  header {
+    padding:14px 18px 12px; border-bottom:1px solid var(--line-2);
+    background:transparent; flex:0 0 auto;
+  }
+  h1 {
+    margin:0 0 3px; font-family:var(--font-display);
+    font-size:19px; font-weight:400; letter-spacing:.02em;
+    color:var(--fg);
+  }
+  .sub { color:var(--fg-mute); font-size:12px; }
+  .stats { display:flex; flex-wrap:wrap; gap:6px; margin-top:11px; }
+  .stat {
+    background:transparent; border:1px solid var(--line-2);
+    padding:4px 9px; font-size:12px; color:var(--fg-dim);
+  }
+  .stat b { color:var(--fg); font-variant-numeric:tabular-nums; }
+
+  .bar {
+    display:flex; gap:6px; align-items:center; flex-wrap:wrap;
+    padding:9px 18px; border-bottom:1px solid var(--line-2);
+    background:transparent; flex:0 0 auto;
+  }
+  input[type=text], input[type=search], select {
+    background:var(--bg); color:var(--fg);
+    border:1px solid var(--line-2);
+    font:inherit; font-size:13px; min-width:0;
+  }
+  /*
+   * The search field gets an EXPLICIT height with the line box matched to the content
+   * box, rather than letting the box be sized by the font and then hoping the glyphs
+   * fit. With line-height == content height the glyphs are centred in a box far
+   * larger than the font, so no font metric can clip them -- in any engine.
+   *
+   * padding-block is 0 because line-height already provides the room; padding-inline
+   * only, so the field keeps its width.
+   */
+  input[type=text] {
+    height:46px;
+    padding:0 12px;
+    line-height:44px;         /* 46 - 2 x 1px border, border-box */
+    appearance:none;
+    -webkit-appearance:none;
+  }
+  /* The native option list ignores most styling, but it DOES honour these two.
+     Without them the popup renders white text on the platform's white popup. */
+  select option { background:var(--bg); color:var(--fg); }
+  input[type=text] { flex:1 1 220px; }
+  input[type=text]:focus, input[type=search]:focus, select:focus {
+    outline:none; border-color:var(--accent); box-shadow:var(--glow);
+  }
+  .chip {
+    background:transparent; color:var(--fg-dim);
+    border:1px solid var(--line-2); padding:5px 11px;
+    font:inherit; font-size:12px; cursor:pointer; white-space:nowrap;
+  }
+  .chip:hover { border-color:var(--accent); color:var(--accent-ink); }
+  .chip.on {
+    border-color:var(--accent); color:var(--accent-ink); box-shadow:var(--glow);
+  }
+  .spacer { flex:1 1 auto; }
+
+  main { display:flex; flex:1 1 auto; min-height:0; }
+  #list {
+    flex:1 1 auto; overflow-y:auto; padding:10px 12px 40px;
+    display:grid; grid-template-columns:repeat(auto-fill,minmax(210px,1fr));
+    gap:5px; align-content:start;
+  }
+  .word {
+    display:flex; align-items:center; gap:7px; padding:5px 8px;
+    background:transparent; border:1px solid var(--line-2);
+    cursor:pointer; font-size:14px;
+  }
+  .word:hover { border-color:var(--accent); }
+  .word.sel { border-color:var(--accent); box-shadow:var(--glow); }
+  .word.sel .w { color:var(--accent-ink); }
+  .word .w { flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .word .n { color:var(--fg-mute); font-size:11px; font-variant-numeric:tabular-nums; }
+  .badge {
+    flex:none; font-size:9px; font-weight:700; letter-spacing:.06em;
+    text-transform:uppercase; border:1px solid var(--line-2);
+    padding:1px 5px; color:var(--fg-mute);
+  }
+  .badge.s1 { color:var(--idea); border-color:color-mix(in srgb,var(--idea) 45%,transparent); }
+  .badge.s2 { color:var(--warn); border-color:color-mix(in srgb,var(--warn) 45%,transparent); }
+  .badge.both { color:var(--accent-ink); border-color:var(--accent); }
+
+  aside {
+    flex:0 0 350px; border-left:1px solid var(--line-2);
+    background:transparent; overflow-y:auto; padding:16px;
+  }
+  aside h2 {
+    margin:0; font-family:var(--font-display); font-weight:400;
+    font-size:22px; letter-spacing:.01em; word-break:break-all; color:var(--fg);
+  }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:5px 12px; margin:14px 0; font-size:13px; }
+  .kv dt { color:var(--fg-mute); }
+  .kv dd { margin:0; font-variant-numeric:tabular-nums; }
+  .sect { margin-top:18px; }
+  .sect h3 {
+    margin:0 0 7px; font-size:10.5px; font-weight:700; letter-spacing:.07em;
+    text-transform:uppercase; color:var(--fg-mute);
+  }
+  .partners { display:flex; flex-direction:column; gap:3px; max-height:270px; overflow-y:auto; }
+  .partner {
+    display:flex; align-items:baseline; gap:7px; padding:4px 7px;
+    border:1px solid var(--line-2); cursor:pointer; font-size:12.5px;
+  }
+  .partner:hover { border-color:var(--accent); }
+  .partner .p { flex:1 1 auto; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .partner .c { color:var(--fg-mute); font-size:10.5px; font-variant-numeric:tabular-nums; }
+  .none { color:var(--fg-mute); font-size:12.5px; }
+  .check { display:flex; gap:6px; }
+  .check select { flex:1 1 0; }
+  .result { margin-top:9px; font-size:13px; }
+  .result .yes { color:var(--ok); font-weight:700; }
+  .result .no { color:var(--bad); font-weight:700; }
+  .result .dim { color:var(--fg-mute); font-size:11px; }
+  code {
+    font-family:var(--font-pixel); font-size:11.5px;
+    border:1px solid var(--line-2); padding:0 4px; color:var(--fg-dim);
+  }
+  footer {
+    padding:9px 18px; border-top:1px solid var(--line-2);
+    color:var(--fg-mute); font-size:11.5px; flex:0 0 auto;
+  }
+
+  /* "never offered" -- red, because it is the answer that says a combination is not
+     real, and it should read as the important one on that line. */
+  .never { color:var(--bad); font-weight:700; }
+
+  /*
+   * Scrollbars, squared off to match everything else.
+   *
+   * Two mechanisms, because there are two engines: scrollbar-color/scrollbar-width for
+   * Firefox, ::-webkit-scrollbar for everything Chromium-based. Firefox has no way to
+   * style the THUMB's border-radius, so both get hard edges rather than one getting
+   * rounded corners the other lacks.
+   */
+  * { scrollbar-width:thin; scrollbar-color:var(--line-2) transparent; }
+  ::-webkit-scrollbar { width:10px; height:10px; }
+  ::-webkit-scrollbar-track { background:transparent; }
+  ::-webkit-scrollbar-thumb {
+    background:var(--line-2);
+    border:2px solid var(--bg);       /* a gutter, so the bar reads as sitting in a slot */
+  }
+  ::-webkit-scrollbar-thumb:hover { background:var(--accent); }
+  ::-webkit-scrollbar-corner { background:transparent; }
+  @media (max-width:820px) {
+    main { flex-direction:column; }
+    aside { flex:0 0 auto; border-left:none; border-top:1px solid var(--line-2); }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Tailnet Wordbank Explorer</h1>
+  <div class="sub" id="sub">…</div>
+  <div class="stats" id="stats"></div>
+</header>
+
+<div class="bar">
+  <input type="text" id="q" inputmode="search" placeholder="Search a word or a full name: try gate, cloud, or gate-cloud" autocomplete="off">
+  <button class="chip on" data-f="all">All</button>
+  <button class="chip" data-f="s1">Slot 1 only</button>
+  <button class="chip" data-f="s2">Slot 2 only</button>
+  <button class="chip" data-f="both">Either slot</button>
+  <span class="spacer"></span>
+  <select id="sort" aria-label="Sort words">
+    <option value="alpha">A → Z</option>
+    <option value="s1">Most common first word</option>
+    <option value="s2">Most common second word</option>
+    <option value="total">Most common overall</option>
+  </select>
+</div>
+
+<main>
+  <div id="list"></div>
+  <aside id="detail"><div class="none">Pick a word on the left.</div></aside>
+</main>
+
+<footer id="foot"></footer>
+
+<script>
+const DATA = /*__DATA__*/null;
+
+/* ── indexes ─────────────────────────────────────────────────────────────── */
+const W = DATA.words;                       // [word, countAsSlot1, countAsSlot2]
+const name = (i) => W[i][0];
+const count1 = (i) => W[i][1], count2 = (i) => W[i][2];
+const both = (i) => count1(i) > 0 && count2(i) > 0;
+
+// partners[i] = [{j, n}] meaning name(i)-name(j) was offered n times.
+// Built once; the detail panel reads it.
+const partners = W.map(() => []);
+const pairCount = new Map();                 // "i|j" -> n, for the checker
+for (const [i, j, n] of DATA.pairs) {
+  partners[i].push({ j, n });
+  partners[j].push({ j: i, n });
+  pairCount.set(i + '|' + j, n);
+}
+for (const p of partners) p.sort((a, b) => b.n - a.n);
+
+// Every name ever offered, for the exact-match search. 156k strings is fine.
+const known = new Set();
+for (const [i, j] of DATA.pairs) known.add(name(i) + '-' + name(j));
+
+const fmt = (n) => n.toLocaleString('en-GB');
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+
+/* ── header ──────────────────────────────────────────────────────────────── */
+document.getElementById('sub').textContent =
+  `Derived from ${fmt(DATA.offers)} offers. Not official Tailscale publishment - subject to changes or additions.`;
+document.getElementById('stats').innerHTML = [
+  ['pairs recorded', fmt(DATA.distinctNames)],
+  ['slot 1 words', fmt(DATA.slot1)],
+  ['slot 2 words', fmt(DATA.slot2)],
+  ['either slot', fmt(DATA.both)],
+].map(([k, v]) => `<span class="stat">${k} <b>${v}</b></span>`).join('');
+document.getElementById('foot').textContent =
+  `Generated ${DATA.generated}. Source: raw roll offer log. ` +
+  `Some words are position specific, some can occupy either slot. ` +
+  `Constant proposed names (tail######) are excluded.`;
+
+/* ── list ────────────────────────────────────────────────────────────────── */
+const listEl = document.getElementById('list');
+const detailEl = document.getElementById('detail');
+let filter = 'all', query = '', sort = 'alpha', selected = null;
+
+const badge = (i) => both(i) ? '<span class="badge both">both</span>'
+  : count1(i) ? '<span class="badge s1">1st</span>' : '<span class="badge s2">2nd</span>';
+
+function passes(i) {
+  if (filter === 's1' && !(count1(i) && !count2(i))) return false;
+  if (filter === 's2' && !(count2(i) && !count1(i))) return false;
+  if (filter === 'both' && !both(i)) return false;
+  if (query) {
+    const w = name(i).toLowerCase();
+    // A query with a hyphen is treated as a NAME to look up, not a word.
+    if (query.includes('-')) return known.has(query) && (w === query.split('-')[0] || w === query.split('-')[1]);
+    if (!w.includes(query)) return false;
+  }
+  return true;
+}
+
+function renderList() {
+  let idx = W.map((_, i) => i).filter(passes);
+  const by = {
+    alpha: (a, b) => name(a).localeCompare(name(b)),
+    // These were swapped: "first word" sorted by the SECOND count and vice versa.
+    s1: (a, b) => count1(b) - count1(a) || count2(b) - count2(a),
+    s2: (a, b) => count2(b) - count2(a) || count1(b) - count1(a),
+    total: (a, b) => (count1(b) + count2(b)) - (count1(a) + count2(a)),
+  }[sort];
+  idx.sort(by);
+  const frag = document.createDocumentFragment();
+  for (const i of idx) {
+    const d = document.createElement('div');
+    d.className = 'word' + (i === selected ? ' sel' : '');
+    d.innerHTML = `${badge(i)}<span class="w">${esc(name(i))}</span>` +
+      `<span class="n">${fmt(count1(i) + count2(i))}</span>`;
+    d.onclick = () => { selected = i; renderList(); renderDetail(); };
+    frag.append(d);
+  }
+  listEl.replaceChildren(frag);
+  if (!idx.length) listEl.innerHTML = '<div class="none">No words match.</div>';
+}
+
+/* ── detail ──────────────────────────────────────────────────────────────── */
+function renderDetail() {
+  if (selected == null) { detailEl.innerHTML = '<div class="none">Pick a word on the left.</div>'; return; }
+  const i = selected, w = name(i);
+  const ps = partners[i];
+  const total = count1(i) + count2(i);
+
+  const partnerHtml = ps.length
+    ? ps.map(({ j, n }) => {
+        const other = name(j);
+        // Show which side the OTHER word sat on for this pairing.
+        const side = count1(i) ? (count2(j) ? '' : '2nd') : '1st';
+        return `<div class="partner" data-j="${j}" title="${esc(w)}-${esc(other)} was offered ${fmt(n)}×">` +
+          `<span class="p">${esc(other)}</span>` +
+          (side ? `<span class="badge ${side === '2nd' ? 's2' : 's1'}">${side}</span>` : '') +
+          `<span class="c">${fmt(n)}</span></div>`;
+      }).join('')
+    : '<div class="none">Never paired in the sample.</div>';
+
+  detailEl.innerHTML = `
+    <h2>${esc(w)}</h2>
+    <div style="margin-top:8px">${badge(i)}</div>
+    <dl class="kv">
+      <dt>offered as first</dt><dd>${count1(i) ? fmt(count1(i)) + '×' : '<span class="never">never</span>'}</dd>
+      <dt>offered as second</dt><dd>${count2(i) ? fmt(count2(i)) + '×' : '<span class="never">never</span>'}</dd>
+      <dt>total offers</dt><dd>${fmt(total)}×</dd>
+      <dt>distinct pairings</dt><dd>${fmt(ps.length)}</dd>
+    </dl>
+    <div class="sect">
+      <h3>Paired with (${fmt(ps.length)})</h3>
+      <div class="partners">${partnerHtml}</div>
+    </div>
+    <div class="sect">
+      <h3>Is a name known?</h3>
+      <div class="check">
+        <select id="cA" aria-label="First word"></select>
+        <select id="cB" aria-label="Second word"></select>
+      </div>
+      <div class="result" id="res"></div>
+    </div>`;
+
+  // Clicking a partner opens that word.
+  for (const el of detailEl.querySelectorAll('.partner')) {
+    el.onclick = () => { selected = Number(el.dataset.j); renderList(); renderDetail(); };
+  }
+
+  // The checker: every slot-1 word against every slot-2 word, preselected to this one.
+  const ones = W.map((_, k) => k).filter((k) => count1(k));
+  const twos = W.map((_, k) => k).filter((k) => count2(k));
+  const fill = (sel, opts, pick) => {
+    sel.replaceChildren(...opts.map((k) => {
+      const o = document.createElement('option');
+      o.value = k; o.textContent = name(k);
+      if (k === pick) o.selected = true;
+      return o;
+    }));
+  };
+  const A = detailEl.querySelector('#cA'), B = detailEl.querySelector('#cB');
+  fill(A, ones, count1(i) ? i : ones[0]);
+  fill(B, twos, count2(i) ? i : twos[0]);
+  const check = () => {
+    const a = Number(A.value), b = Number(B.value);
+    const nm = name(a) + '-' + name(b);
+    const n = pairCount.get(a + '|' + b);
+    const res = detailEl.querySelector('#res');
+    res.innerHTML = n
+      ? `<span class="yes">Yes.</span> <code>${esc(nm)}</code> was offered <b>${fmt(n)}×</b>.`
+      : `<span class="no">No.</span> <code>${esc(nm)}</code> has never been offered ` +
+        `<span class="dim">(of ${fmt(DATA.pairs.length)} distinct pairs seen)</span>.`;
+  };
+  A.onchange = check; B.onchange = check; check();
+}
+
+/* ── controls ────────────────────────────────────────────────────────────── */
+document.getElementById('q').addEventListener('input', (e) => {
+  query = e.target.value.trim().toLowerCase();
+  renderList();
+});
+document.getElementById('sort').addEventListener('change', (e) => { sort = e.target.value; renderList(); });
+for (const b of document.querySelectorAll('.chip')) {
+  b.onclick = () => {
+    filter = b.dataset.f;
+    for (const o of document.querySelectorAll('.chip')) o.classList.toggle('on', o === b);
+    renderList();
+  };
+}
+
+renderList();
+</script>
+</body>
+</html>
